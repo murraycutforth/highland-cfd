@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mountain wind shelter (prototype)</title>
+<link rel="stylesheet" href="./vendor/leaflet/leaflet.css">
+<style>
+  :root { --bg:#fbfbfa; --ink:#1d1d1b; --muted:#6b6b66; --line:#e3e2de; --accent:#2a6f97; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); background:var(--bg); }
+  #app { display:grid; grid-template-columns: 340px 1fr; height:100%; }
+  #panel { padding:16px 18px; overflow:auto; border-right:1px solid var(--line); }
+  #map { height:100%; }
+  h1 { font-size:17px; margin:0 0 2px; }
+  .sub { color:var(--muted); font-size:12.5px; margin-bottom:14px; }
+  fieldset { border:none; padding:0; margin:0 0 14px; }
+  label.t { display:block; font-weight:600; font-size:12.5px; margin-bottom:4px; }
+  .row { display:flex; gap:8px; align-items:center; }
+  input[type=range] { flex:1; }
+  input[type=number] { width:70px; padding:4px 6px; border:1px solid var(--line); border-radius:6px; font:inherit; }
+  select { padding:4px 6px; border:1px solid var(--line); border-radius:6px; font:inherit; background:white; }
+  .seg { display:flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  .seg button { flex:1; border:none; background:white; padding:6px 4px; font:inherit; font-size:12.5px; cursor:pointer; }
+  .seg button.on { background:var(--accent); color:white; }
+  #compass { width:120px; height:120px; cursor:pointer; user-select:none; }
+  .dirs { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
+  .dirs span { font-size:11.5px; padding:1px 6px; border-radius:10px; background:#e8f1f6; color:var(--accent); cursor:pointer; }
+  .note { font-size:12px; color:var(--muted); margin-top:6px; }
+  .warn { font-size:12px; color:#8a5a00; background:#fff6e0; border-radius:6px; padding:6px 8px; margin-top:6px; }
+  button.go { background:var(--accent); color:white; border:none; border-radius:8px; padding:7px 12px; font:inherit; cursor:pointer; }
+  button.go:disabled { opacity:.5; cursor:default; }
+  #legend { background:white; padding:8px 10px; border-radius:8px; box-shadow:0 1px 4px rgba(0,0,0,.2); font-size:12px; min-width:260px; }
+  #legend .bar { height:10px; border-radius:3px; margin:4px 0 2px; }
+  #legend .ticks { display:flex; justify-content:space-between; color:var(--muted); }
+  #jobs div { font-size:12.5px; padding:3px 0; border-bottom:1px solid var(--line); }
+  details summary { cursor:pointer; font-weight:600; font-size:12.5px; }
+  .kv { display:grid; grid-template-columns: auto 1fr; gap:2px 10px; font-size:12.5px; }
+  .kv b { font-weight:600; }
+  .leaflet-container.contours-bg { background: #fff; }
+  .summit { color: #111; font-size: 12px; line-height: 12px; text-align: center; text-shadow: 0 0 2px #fff, 0 0 2px #fff; }
+  #view3d { position:absolute; inset:0; z-index:1000; background: linear-gradient(#dfe9f1, #f7f9fb); }
+  #view3d canvas { display:block; }
+  #labels3d { position:absolute; inset:0; pointer-events:none; overflow:hidden; }
+  .lab3d { position:absolute; transform: translate(-50%, -100%); font-size:11px; white-space:nowrap; background: rgba(255,255,255,.85); border-radius:4px; padding:1px 5px; box-shadow:0 1px 2px rgba(0,0,0,.25); }
+  .lab3d::after { content:"\25B2"; position:absolute; left:50%; bottom:-11px; transform:translateX(-50%); font-size:9px; color:#111; }
+  .pt3d { position:absolute; transform: translate(-50%, -50%); width:10px; height:10px; border-radius:50%; background:#fff; border:2px solid #111; }
+  #legend3d { position:absolute; right:10px; bottom:14px; background:white; padding:8px 10px; border-radius:8px; box-shadow:0 1px 4px rgba(0,0,0,.2); font-size:12px; min-width:260px; }
+  #legend3d .bar { height:10px; border-radius:3px; margin:4px 0 2px; }
+  #legend3d .ticks { display:flex; justify-content:space-between; color:var(--muted); }
+  #hint3d { position:absolute; left:10px; bottom:14px; font-size:11.5px; color:var(--muted); background:rgba(255,255,255,.8); padding:3px 7px; border-radius:6px; }
+  #tools3d { position:absolute; left:10px; top:10px; background:rgba(255,255,255,.9); padding:6px 9px; border-radius:8px; font-size:12px; display:flex; gap:10px; align-items:center; box-shadow:0 1px 3px rgba(0,0,0,.15); }
+  #tools3d button { font:inherit; font-size:12px; border:1px solid var(--line); background:white; border-radius:6px; padding:2px 8px; cursor:pointer; }
+  #msg3d { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); color:var(--muted); }
+  .leaflet-tooltip.mk { font-size: 11px; padding: 1px 5px; background: rgba(255,255,255,.85); }
+</style>
+<link rel="stylesheet" href="./extra.css">
+</head>
+<body>
+<div id="app">
+  <div id="panel">
+    <h1>Mountain wind shelter</h1>
+    <select id="site" style="width:100%;margin:6px 0 4px"></select>
+    <div class="sub">Prototype. Steady RANS CFD (OpenFOAM simpleFoam), neutral atmosphere, 30 m Copernicus terrain. Shows mean wind 10 m above the ground.</div>
+
+    <fieldset>
+      <label class="t">View</label>
+      <div class="seg" id="viewseg">
+        <button data-v="map">Map</button>
+        <button data-v="3d" class="on">3D</button>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <label class="t">Wind direction (from)</label>
+      <div class="row">
+        <svg id="compass" viewBox="-60 -60 120 120"></svg>
+        <div style="flex:1">
+          <div class="row"><input id="dir" type="number" min="0" max="359" value="225"> <span>&deg;</span> <b id="dirname"></b></div>
+          <div class="note">Click the compass or type a bearing. Computed directions:</div>
+          <div class="dirs" id="dirs"></div>
+        </div>
+      </div>
+      <div id="blendnote"></div>
+    </fieldset>
+
+    <fieldset>
+      <label class="t">Forecast wind at summit height (<span class="refz">1345</span> m), mph</label>
+      <div class="row"><input id="speedr" type="range" min="5" max="100" value="40"><input id="speed" type="number" min="1" max="150" value="40"></div>
+      <div class="note">Use the mountain forecast's summit/plateau wind (e.g. MWIS, Met Office mountain forecast). Results scale linearly with speed.</div>
+    </fieldset>
+
+    <fieldset>
+      <label class="t">Show</label>
+      <div class="seg" id="fieldseg">
+        <button data-f="speed" class="on">Wind speed</button>
+        <button data-f="ratio">Exposure %</button>
+        <button data-f="ti">Gustiness</button>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <label class="t maponly">Overlay opacity</label>
+      <div class="row maponly"><input id="opacity" type="range" min="0" max="100" value="70"></div>
+      <div class="row" style="margin-top:6px"><label><input id="arrows" type="checkbox" checked> Flow arrows</label>
+        <select id="base" class="maponly" style="margin-left:auto">
+          <option value="contours" selected>100 m contours only</option><option value="otm">OpenTopoMap</option><option value="osm">OpenStreetMap</option><option value="none">No base map</option>
+        </select></div>
+    </fieldset>
+
+    <fieldset hidden>
+      <label class="t">Compute a new direction</label>
+      <div class="row"><button class="go" id="runbtn">Run CFD for <span id="rundir">225</span>&deg;</button></div>
+      <div class="note" id="runnote"></div>
+      <div id="jobs"></div>
+    </fieldset>
+
+    <details>
+      <summary>Clicked point</summary>
+      <div class="kv" id="pt" style="margin-top:6px"><span class="note">Click the map.</span></div>
+    </details>
+    <details style="margin-top:10px">
+      <summary>Model notes and caveats</summary>
+      <div class="note">
+        <p>Mean wind only: gusts, eddies in the lee of cliffs and thermal or stable-air effects (lee waves, katabatic flow) are not resolved. RANS tends to under-predict how far shelter extends behind sharp ridges.</p>
+        <p>Terrain is the 30 m Copernicus DEM, so gullies and buttresses narrower than ~60–90 m are not represented. Roughness z0 = 0.03 m everywhere (guess).</p>
+        <p>"Exposure %" is local speed at 10 m above ground divided by the undisturbed approach wind at summit height (<span class="refz">1345</span> m). Directions between computed runs are blended linearly from the two neighbours (approximate).</p>
+        <p>"Gustiness" is turbulence intensity from the k–ε model: a rough indicator of how buffeting the wind is, not a gust forecast.</p>
+      </div>
+    </details>
+    <details style="margin-top:10px">
+      <summary>Credits</summary>
+      <div class="note">
+        <p>Terrain, contours and wind results produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30.</p>
+        <p>Optional map backgrounds: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, SRTM; map style © <a href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA).</p>
+        <p>Simulated with <a href="https://www.openfoam.com">OpenFOAM</a>. Displayed with <a href="https://leafletjs.com">Leaflet</a> and <a href="https://threejs.org">three.js</a>.</p>
+      </div>
+    </details>
+    <div class="note" id="meshinfo" style="margin-top:10px"></div>
+  </div>
+  <div id="mapwrap" style="position:relative;height:100%">
+    <div id="map"></div>
+    <div id="view3d">
+      <div id="labels3d"></div>
+      <div id="legend3d"></div>
+      <div id="hint3d">Drag to rotate · right-drag to pan · scroll to zoom · click for values</div>
+      <div id="tools3d">
+        <label>Vertical exaggeration <input id="vex" type="range" min="1" max="2.5" step="0.1" value="1.3"> <span id="vexv">1.3×</span></label>
+        <button id="reset3d">Reset view</button>
+        <span title="North" style="display:inline-flex;align-items:center;gap:3px">N <svg id="north3d" width="14" height="14" viewBox="-7 -7 14 14" style="display:inline-block"><polygon points="0,-6 4,5 0,2.5 -4,5" fill="#111"/></svg></span>
+      </div>
+      <div id="msg3d"></div>
+    </div>
+  </div>
+</div>
+<script src="./vendor/leaflet/leaflet.js"></script>
+<script src="./api.js"></script>
+<script src="./app.js"></script>
+<script type="importmap">{ "imports": { "three": "./vendor/three/three.module.min.js" } }</script>
+<script type="module" src="./view3d.js"></script>
+</body>
+</html>

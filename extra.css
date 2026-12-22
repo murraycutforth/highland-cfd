@@ -1,0 +1,10 @@
+/* Phone layout for the shared page: view on top, controls below. */
+@media (max-width: 760px) {
+  #app { grid-template-columns: 1fr; grid-template-rows: 58% 42%; }
+  #mapwrap { order: -1; min-height: 0; }
+  #panel { border-right: none; border-top: 1px solid var(--line); min-width: 0; }
+  #legend, #legend3d { min-width: 0; width: 200px; padding: 5px 8px; font-size: 11px; }
+  #hint3d { display: none; }
+  #tools3d { gap: 6px; font-size: 11px; }
+  #vex { width: 70px; }
+}
