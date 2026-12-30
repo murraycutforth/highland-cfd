@@ -23,9 +23,14 @@
   .seg { display:flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
   .seg button { flex:1; border:none; background:white; padding:6px 4px; font:inherit; font-size:12.5px; cursor:pointer; }
   .seg button.on { background:var(--accent); color:white; }
-  #compass { width:120px; height:120px; cursor:pointer; user-select:none; }
-  .dirs { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
-  .dirs span { font-size:11.5px; padding:1px 6px; border-radius:10px; background:#e8f1f6; color:var(--accent); cursor:pointer; }
+  #compass { width:158px; height:158px; flex:none; user-select:none; }
+  #compass g { cursor:pointer; }
+  #compass g:hover path { stroke:var(--accent); stroke-width:1.5; }
+  #compass g:focus { outline:none; }
+  #compass g:focus-visible path { stroke:#000; stroke-width:2.5; }
+  #dirname { font-size:16px; font-weight:600; line-height:1.25; min-height:2.5em; }
+  #dirstep { margin:6px 0; }
+  #dirstep button { flex:1; font-size:20px; line-height:1; padding:4px 0 7px; border:1px solid var(--line); background:white; border-radius:6px; cursor:pointer; color:inherit; }
   .note { font-size:12px; color:var(--muted); margin-top:6px; }
   .warn { font-size:12px; color:#8a5a00; background:#fff6e0; border-radius:6px; padding:6px 8px; margin-top:6px; }
   button.go { background:var(--accent); color:white; border:none; border-radius:8px; padding:7px 12px; font:inherit; cursor:pointer; }
@@ -39,7 +44,25 @@
   .kv b { font-weight:600; }
   .leaflet-container.contours-bg { background: #fff; }
   .summit { color: #111; font-size: 12px; line-height: 12px; text-align: center; text-shadow: 0 0 2px #fff, 0 0 2px #fff; }
-  #view3d { position:absolute; inset:0; z-index:1000; background: linear-gradient(#dfe9f1, #f7f9fb); }
+  #view2d { position:absolute; inset:0; z-index:1000; background:#e9e8e4; }
+  #view2d canvas { position:absolute; inset:0; width:100%; height:100%; }
+  #view2d canvas:nth-of-type(2) { touch-action:none; cursor:crosshair; }
+  #tools2d { position:absolute; left:10px; top:10px; display:flex; gap:6px; }
+  #tools2d button { font:inherit; font-size:12.5px; border:1px solid var(--line); background:white; border-radius:6px; padding:4px 10px; cursor:pointer; }
+  #tools2d button[aria-pressed=true] { background:var(--accent); border-color:var(--accent); color:white; }
+  #read2d { position:absolute; left:10px; bottom:14px; max-width:calc(100% - 310px); background:rgba(255,255,255,.93); border-radius:6px; padding:4px 9px; font-size:13px; font-variant-numeric:tabular-nums; pointer-events:none; }
+  #msg2d { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); color:var(--muted); pointer-events:none; }
+  #legend2d { position:absolute; right:10px; bottom:14px; background:white; padding:8px 10px; border-radius:8px; box-shadow:0 1px 4px rgba(0,0,0,.2); font-size:12px; min-width:260px; pointer-events:none; }
+  #legend2d .bar { height:10px; border-radius:3px; margin:4px 0 2px; }
+  #legend2d .ticks { display:flex; justify-content:space-between; color:var(--muted); }
+  #view3d { display:none; position:absolute; inset:0; z-index:1000; background: linear-gradient(#dfe9f1, #f7f9fb); }
+  #view3d.dark { background:#1b2226; }
+  #flowset { display:none; }
+  #flowset.in3d.offered { display:block; }
+  #flowopts { display:grid; gap:7px; margin-top:7px; }
+  #flowopts[hidden] { display:none; }
+  #flowopts .row { flex-wrap:wrap; gap:4px 14px; }
+  button.small { font:inherit; font-size:12.5px; border:1px solid var(--line); background:white; border-radius:6px; padding:4px 10px; cursor:pointer; }
   #view3d canvas { display:block; }
   #labels3d { position:absolute; inset:0; pointer-events:none; overflow:hidden; }
   .lab3d { position:absolute; transform: translate(-50%, -100%); font-size:11px; white-space:nowrap; background: rgba(255,255,255,.85); border-radius:4px; padding:1px 5px; box-shadow:0 1px 2px rgba(0,0,0,.25); }
@@ -66,21 +89,23 @@
     <fieldset>
       <label class="t">View</label>
       <div class="seg" id="viewseg">
-        <button data-v="map">Map</button>
-        <button data-v="3d" class="on">3D</button>
+        <button data-v="2d" class="on">2D wind</button>
+        <button data-v="3d">3D</button>
+        <button data-v="map">Base map</button>
       </div>
     </fieldset>
 
     <fieldset>
       <label class="t">Wind direction (from)</label>
-      <div class="row">
-        <svg id="compass" viewBox="-60 -60 120 120"></svg>
+      <div class="row" style="gap:12px">
+        <svg id="compass" viewBox="-62 -62 124 124" role="group" aria-label="Wind direction"></svg>
         <div style="flex:1">
-          <div class="row"><input id="dir" type="number" min="0" max="359" value="225"> <span>&deg;</span> <b id="dirname"></b></div>
-          <div class="note">Click the compass or type a bearing. Computed directions:</div>
-          <div class="dirs" id="dirs"></div>
+          <div id="dirname"></div>
+          <div class="row" id="dirstep"><button id="prevdir" aria-label="Turn the wind anticlockwise">&#8249;</button><button id="nextdir" aria-label="Turn the wind clockwise">&#8250;</button></div>
+          <div class="row"><input id="dir" type="number" min="0" max="359" value="225" aria-label="Bearing in degrees"> <span>&deg;</span></div>
         </div>
       </div>
+      <div class="note">Click a direction, or turn the wind with the arrow buttons or the left and right arrow keys.</div>
       <div id="blendnote"></div>
     </fieldset>
 
@@ -99,10 +124,27 @@
       </div>
     </fieldset>
 
+    <fieldset id="flowset">
+      <label class="t">Streamlines</label>
+      <label><input id="flow" type="checkbox" checked> Show the wind's path in 3D</label>
+      <div id="flowopts" hidden>
+        <div class="row">
+          <label><input id="flowover" type="checkbox" checked> Over the tops</label>
+          <label><input id="flowcrag" type="checkbox" checked> Near the crags</label>
+        </div>
+        <select id="flowcolour" aria-label="Colour of the streamlines">
+          <option value="0">Lines coloured by speed</option><option value="1">Lines coloured by rising and sinking air</option><option value="2">Dark lines over the coloured ground</option>
+        </select>
+        <div class="row"><button class="small" id="flowplay">Pause</button><button class="small" id="flowclear" disabled>Clear my lines</button></div>
+        <div class="note" style="margin:0">Click the mountain to add lines through that spot. The bright pulses move at the wind's own relative speed, sped up 60 times. The flow behind ridges is the least certain part of the model.</div>
+      </div>
+      <div id="flownote"></div>
+    </fieldset>
+
     <fieldset>
       <label class="t maponly">Overlay opacity</label>
       <div class="row maponly"><input id="opacity" type="range" min="0" max="100" value="70"></div>
-      <div class="row" style="margin-top:6px"><label><input id="arrows" type="checkbox" checked> Flow arrows</label>
+      <div class="row" style="margin-top:6px"><label><input id="arrows" type="checkbox" checked> <span id="arrowlabel">Flow lines</span></label>
         <select id="base" class="maponly" style="margin-left:auto">
           <option value="contours" selected>100 m contours only</option><option value="otm">OpenTopoMap</option><option value="osm">OpenStreetMap</option><option value="none">No base map</option>
         </select></div>
@@ -140,6 +182,13 @@
   </div>
   <div id="mapwrap" style="position:relative;height:100%">
     <div id="map"></div>
+    <div id="view2d">
+      <canvas></canvas><canvas></canvas>
+      <div id="tools2d"><button id="in2d" aria-label="Zoom in">+</button><button id="out2d" aria-label="Zoom out">−</button><button id="reset2d">Reset view</button><button id="move2d">Moving air</button></div>
+      <div id="read2d"></div>
+      <div id="legend2d"></div>
+      <div id="msg2d"></div>
+    </div>
     <div id="view3d">
       <div id="labels3d"></div>
       <div id="legend3d"></div>
@@ -156,6 +205,7 @@
 <script src="./vendor/leaflet/leaflet.js"></script>
 <script src="./api.js"></script>
 <script src="./app.js"></script>
+<script src="./flat.js"></script>
 <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.min.js" } }</script>
 <script type="module" src="./view3d.js"></script>
 </body>

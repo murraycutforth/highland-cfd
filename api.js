@@ -188,15 +188,28 @@
   }
 
   // ---------------------------------------------------------------- the other requests
+  function base64(array) {
+    const bytes = new Uint8Array(array.buffer);
+    let s = "";
+    for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768));
+    return btoa(s);
+  }
   async function terrain3d(id, m) {
     const z = await terrain(id, m), n = side(m), inner = n - 2 * m.pad, out = new Float32Array(inner * inner);
     for (let r = 0; r < inner; r++) out.set(z.subarray((r + m.pad) * n + m.pad, (r + m.pad) * n + m.pad + inner), r * inner);
-    const bytes = new Uint8Array(out.buffer);
-    let s = "";
-    for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768));
     const first = m.i0 + m.pad;
     return { nx: inner, ny: inner, res: m.res, x0: first * m.res, y1: (m.ny - 1 - first) * m.res,
-      zmin: out.reduce((a, b) => Math.min(a, b)), zmax: out.reduce((a, b) => Math.max(a, b)), z: btoa(s), markers: m.markers };
+      zmin: out.reduce((a, b) => Math.min(a, b)), zmax: out.reduce((a, b) => Math.max(a, b)), z: base64(out), markers: m.markers };
+  }
+
+  async function wind2d(id, m, q) {
+    const [F, info] = await blended(id, m, +q.get("direction"));
+    const n = side(m), inner = n - 2 * m.pad, N = inner * inner, step = 2e-4, out = new Int16Array(4 * N);
+    for (let i = 0; i < N; i++) {
+      const k = (Math.floor(i / inner) + m.pad) * n + m.pad + (i % inner), s = mag(F, k);
+      [F.ux[k], F.uy[k], s, Math.sqrt(2 / 3 * Math.max(F.k[k], 0)) / Math.max(s, 1e-3)].forEach((v, a) => { out[a * N + i] = clamp(Math.round(v / step), -32767, 32767); });
+    }
+    return { nx: inner, ny: inner, step, data: base64(out), blend: info };
   }
 
   async function point(id, m, q) {
@@ -257,8 +270,9 @@
     const id = q.get("site_id"), m = Object.hasOwn(sites, id) ? sites[id] : null;
     if (!m) return null;
     switch (path) {
-      case "site": return { name: id, title: m.title, ref_z: m.ref_z, bounds: m.bounds, markers: m.markers, directions: m.directions, runs: {}, mesh: null, cpus: 0 };
+      case "site": return { name: id, title: m.title, ref_z: m.ref_z, focus_box: m.focus_box, bounds: m.bounds, markers: m.markers, directions: m.directions, flow_directions: m.flow_directions, crag_box: m.crag_box, flow_centre: m.flow_centre, runs: {}, mesh: null, cpus: 0 };
       case "field": return field(id, m, luts, q);
+      case "wind2d": return wind2d(id, m, q);
       case "terrain3d": return terrain3d(id, m);
       case "point": return point(id, m, q);
       case "arrows": return arrows(id, m, q);
@@ -270,6 +284,10 @@
   window.fetch = async (url, opts) => {
     if (typeof url !== "string" || !url.startsWith("/api/")) return netFetch(url, opts);
     const u = new URL(url, location.origin);
+    if (u.pathname === "/api/flow3d") {          // a file as it is, for streamlines.js to unpack
+      const id = u.searchParams.get("site_id"), name = `dir${u.searchParams.get("direction").padStart(3, "0")}.flow`;
+      return netFetch(`./data/${id}/${name}?v=${(await manifest).sites[id].files[name]}`);
+    }
     const body = await answer(u.pathname.slice(5), u.searchParams);
     return { ok: body !== null, status: body === null ? 404 : 200, json: async () => body };
   };

@@ -2,7 +2,7 @@ const $ = (id) => document.getElementById(id);
 const NAMES = ["N","NNE","NE","ENE","E","ESE","SE","SSE","S","SSW","SW","WSW","W","WNW","NW","NNW"];
 const dirName = (d) => NAMES[Math.round(((d % 360) + 360) % 360 / 22.5) % 16];
 
-const state = { view: "3d", siteId: null, siteLayers: null, dir: 225, speed: 40, field: "speed", site: null, overlay: null, arrows: null, marker: null, lastPt: null };
+const state = { view: "2d", siteId: null, siteLayers: null, dir: 225, speed: 40, field: "speed", site: null, overlay: null, arrows: null, marker: null, lastPt: null };
 
 const map = L.map("map", { zoomControl: true });
 const bases = {
@@ -42,37 +42,41 @@ legend.onAdd = () => { const d = L.DomUtil.create("div"); d.id = "legend"; retur
 legend.addTo(map);
 
 // ---------------------------------------------------------------- compass
-function drawCompass() {
-  const svg = $("compass");
-  const done = new Set((state.site?.directions) || []);
-  let s = `<circle r="54" fill="white" stroke="#d6d5d0"/>`;
-  for (let a = 0; a < 360; a += 22.5) {
-    const r = (a - 90) * Math.PI / 180, on = [...done].some((d) => Math.abs(d - a) < 0.6);
-    const x1 = 46 * Math.cos(r), y1 = 46 * Math.sin(r), x2 = 54 * Math.cos(r), y2 = 54 * Math.sin(r);
-    s += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${on ? "#2a6f97" : "#c9c8c3"}" stroke-width="${on ? 4 : 1.5}"/>`;
-  }
-  for (const [t, a] of [["N", 0], ["E", 90], ["S", 180], ["W", 270]]) {
-    const r = (a - 90) * Math.PI / 180;
-    s += `<text x="${36 * Math.cos(r)}" y="${36 * Math.sin(r) + 4}" text-anchor="middle" font-size="11" fill="#6b6b66">${t}</text>`;
-  }
-  // arrow points the way the wind blows (from dir towards centre and beyond)
-  const r = (state.dir - 90) * Math.PI / 180;
-  const fx = 44 * Math.cos(r), fy = 44 * Math.sin(r);
-  s += `<line x1="${fx}" y1="${fy}" x2="${-fx * 0.55}" y2="${-fy * 0.55}" stroke="#1d1d1b" stroke-width="3"/>`;
-  const tx = -fx * 0.55, ty = -fy * 0.55, ang = Math.atan2(-fy, -fx);
-  const p = (d, o) => `${tx + d * Math.cos(ang + o)},${ty + d * Math.sin(ang + o)}`;
-  s += `<polygon points="${p(8, 0)} ${p(10, 2.5)} ${p(10, -2.5)}" fill="#1d1d1b"/>`;
-  svg.innerHTML = s;
+const POINTS = [0, 22, 45, 68, 90, 112, 135, 158, 180, 202, 225, 248, 270, 292, 315, 338];   // as the CFD runs are named
+const LONG = ["North", "North-north-east", "North-east", "East-north-east", "East", "East-south-east", "South-east", "South-south-east",
+  "South", "South-south-west", "South-west", "West-south-west", "West", "West-north-west", "North-west", "North-north-west"];
+function drawCompass() {               // a ring of 16 directions; the arrow points the way the wind blows
+  const svg = $("compass"), done = state.site?.directions || [], focus = svg.contains(document.activeElement);
+  const p = (r, a) => `${(r * Math.sin(a)).toFixed(1)} ${(-r * Math.cos(a)).toFixed(1)}`;
+  let s = "";
+  POINTS.forEach((d, k) => {
+    const a = (k * 22.5 - 10) * Math.PI / 180, b = (k * 22.5 + 10) * Math.PI / 180, on = d === state.dir, ok = done.includes(d);
+    s += `<g data-d="${d}" role="button" tabindex="0" aria-label="${LONG[k]}" aria-pressed="${on}"><title>${LONG[k]} (${d}°)${ok ? "" : ", not computed yet"}</title>
+      <path d="M${p(25, a)}L${p(46, a)}A46 46 0 0 1 ${p(46, b)}L${p(25, b)}A25 25 0 0 0 ${p(25, a)}Z" fill="${on ? "#2a6f97" : ok ? "#cfe0ea" : "#efeeea"}"/></g>`;
+  });
+  "NESW".split("").forEach((c, k) => { s += `<text x="${55 * Math.sin(k * Math.PI / 2)}" y="${-55 * Math.cos(k * Math.PI / 2) + 4}" text-anchor="middle" font-size="11" fill="#5f5f5a">${c}</text>`; });
+  svg.innerHTML = s + `<path transform="rotate(${state.dir})" d="M0 19L-8 5L-2.5 5L-2.5 -19L2.5 -19L2.5 5L8 5Z" fill="#1d1d1b" pointer-events="none"/>`;
+  if (focus) svg.querySelector('[aria-pressed="true"]')?.focus();
 }
-$("compass").onclick = (e) => {
-  const b = e.currentTarget.getBoundingClientRect();
-  const x = e.clientX - b.left - b.width / 2, y = e.clientY - b.top - b.height / 2;
-  let a = Math.atan2(x, -y) * 180 / Math.PI; a = (a + 360) % 360;
-  setDir(Math.round(a / 5) * 5);
-};
+const pickDir = (e) => { const g = e.target.closest("g[data-d]"); if (g) setDir(+g.dataset.d); };
+$("compass").onclick = pickDir;
+$("compass").onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pickDir(e); } };
+function stepDir(step) {                // to the next computed direction, round the compass
+  const dirs = state.site?.directions?.length ? state.site.directions : POINTS;
+  const next = step > 0 ? dirs.find((d) => d > state.dir) : dirs.findLast((d) => d < state.dir);
+  setDir(next ?? (step > 0 ? dirs[0] : dirs[dirs.length - 1]));
+}
+$("prevdir").onclick = () => stepDir(-1);
+$("nextdir").onclick = () => stepDir(1);
+addEventListener("keydown", (e) => {    // the base map keeps its own arrow keys while it has the focus
+  const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+  if (!step || e.altKey || e.ctrlKey || e.metaKey || /INPUT|SELECT/.test(e.target.tagName) || $("map").contains(e.target)) return;
+  e.preventDefault();
+  stepDir(step);
+});
 function setDir(d) {
   state.dir = ((Math.round(d) % 360) + 360) % 360;
-  $("dir").value = state.dir; $("dirname").textContent = dirName(state.dir); $("rundir").textContent = state.dir;
+  $("dir").value = state.dir; $("dirname").textContent = `${LONG[Math.round(state.dir / 22.5) % 16]} wind`; $("rundir").textContent = state.dir;
   drawCompass(); refresh();
 }
 $("dir").onchange = (e) => setDir(+e.target.value);
@@ -94,12 +98,21 @@ function refresh() {
   clearTimeout(pending);
   pending = setTimeout(doRefresh, 120);
 }
-function announce() {   // tell the 3D view what to draw
+function announce() {   // tell the 2D and 3D views what to draw
+  if (!state.site) return;             // the site's details are still loading
   document.dispatchEvent(new CustomEvent("windstate", { detail: {
     siteId: state.siteId, dir: state.dir, speed: state.speed, field: state.field,
-    view: state.view || "map", arrows: $("arrows").checked, hasResults: !!(state.site && state.site.directions.length) } }));
+    view: state.view, results: `${state.finished || 0}:${state.site?.directions}`, focusBox: state.site?.focus_box, arrows: $("arrows").checked, hasResults: !!(state.site && state.site.directions.length),
+    flowDirs: state.site?.flow_directions, cragBox: state.site?.crag_box, flowCentre: state.site?.flow_centre } }));
 }
 window.announce = announce;
+function showBlend(b) {           // say when the direction shown is not a computed one
+  if (b.approx) {
+    const used = b.used.map(([d, w]) => `${d}° (${Math.round(w * 100)}%)`).join(" + ");
+    $("blendnote").innerHTML = `<div class="warn">${state.dir}° has not been computed. Showing ${b.note ? b.note : "a blend of " + used}.</div>`;
+  } else $("blendnote").innerHTML = "";
+}
+window.showBlend = showBlend;
 async function doRefresh() {
   if (!state.site) return;
   announce();
@@ -108,6 +121,7 @@ async function doRefresh() {
     $("blendnote").innerHTML = `<div class="warn">No CFD results yet.</div>`;
     return;
   }
+  if (state.view === "2d") return;       // flat.js loads and draws its own data
   const r = await fetch(`/api/field?${q}&field=${state.field}&shade=${$("base").value === "contours" ? 0 : 1}`);
   if (!r.ok) return;
   const f = await r.json();
@@ -116,11 +130,7 @@ async function doRefresh() {
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((t) => Math.round(f.vmin + t * (f.vmax - f.vmin)));
   $("legend").innerHTML = `<b>${f.label}</b><div class="bar" style="background:linear-gradient(90deg,${f.stops.join(",")})"></div>
     <div class="ticks">${ticks.map((t) => `<span>${t}</span>`).join("")}</div>`;
-  const b = f.blend;
-  if (b.approx) {
-    const used = b.used.map(([d, w]) => `${d}° (${Math.round(w * 100)}%)`).join(" + ");
-    $("blendnote").innerHTML = `<div class="warn">${state.dir}° has not been computed. Showing ${b.note ? b.note : "a blend of " + used}.</div>`;
-  } else $("blendnote").innerHTML = "";
+  showBlend(f.blend);
   if (state.arrows) { map.removeLayer(state.arrows); state.arrows = null; }
   if ($("arrows").checked) {
     const a = await (await fetch(`/api/arrows?direction=${state.dir}&site_id=${state.siteId}`)).json();
@@ -203,8 +213,6 @@ async function loadSite(fit = true) {
     drawContours();
     document.querySelectorAll(".refz").forEach((e) => e.textContent = Math.round(s.ref_z));
   }
-  $("dirs").innerHTML = s.directions.map((d) => `<span data-d="${d}">${d}° ${dirName(d)}</span>`).join("") || `<span style="background:#eee;color:#666">none yet</span>`;
-  document.querySelectorAll("#dirs span[data-d]").forEach((e) => e.onclick = () => setDir(+e.dataset.d));
   const runs = Object.values(s.runs || {});
   const per = runs.length ? Math.round(runs.reduce((a, r) => a + Object.values(r.timings || {}).reduce((x, y) => x + y, 0), 0) / runs.length / 60) : null;
   $("runnote").textContent = `Uses ${s.cpus} CPU cores.` + (per ? ` Recent runs took about ${per} min each.` : "");
@@ -213,14 +221,16 @@ async function loadSite(fit = true) {
   refresh();
 }
 
-document.querySelectorAll("#viewseg button").forEach((b) => b.onclick = () => {
-  document.querySelectorAll("#viewseg button").forEach((x) => x.classList.toggle("on", x === b));
-  state.view = b.dataset.v;
+function showView() {
+  document.querySelectorAll("#viewseg button").forEach((x) => x.classList.toggle("on", x.dataset.v === state.view));
+  $("view2d").style.display = state.view === "2d" ? "block" : "none";
   $("view3d").style.display = state.view === "3d" ? "block" : "none";
-  document.querySelectorAll(".maponly").forEach((e) => e.style.display = state.view === "3d" ? "none" : "");
+  document.querySelectorAll(".maponly").forEach((e) => e.style.display = state.view === "map" ? "" : "none");
+  $("flowset").classList.toggle("in3d", state.view === "3d");
+  $("arrowlabel").textContent = state.view === "2d" ? "Flow lines" : "Flow arrows";
   if (state.view === "map") map.invalidateSize();
-  announce();
-});
+}
+document.querySelectorAll("#viewseg button").forEach((b) => b.onclick = () => { state.view = b.dataset.v; showView(); doRefresh(); });
 
 async function init() {
   const r = await (await fetch("/api/sites")).json();
@@ -228,11 +238,11 @@ async function init() {
   state.siteId = new URLSearchParams(location.search).get("site") || r.default;
   $("site").value = state.siteId;
   $("site").onchange = (e) => {
-    state.siteId = e.target.value;
+    state.siteId = e.target.value; state.site = null;
     history.replaceState(null, "", `?site=${state.siteId}`);
     loadSite();
   };
-  document.querySelectorAll(".maponly").forEach((e) => e.style.display = state.view === "3d" ? "none" : "");
+  showView();
   setDir(225);
   await loadSite();
   pollJobs();
